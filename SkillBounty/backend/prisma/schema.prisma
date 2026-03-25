@@ -1,0 +1,148 @@
+// schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String    @id @default(uuid())
+  walletAddress   String    @unique
+  username        String?
+  email           String?   @unique
+  avatar          String?
+  reputation      Int       @default(100)
+  role            Role      @default(USER)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  createdTasks    Task[]    @relation("TaskCreator")
+  assignedTasks   Task[]    @relation("TaskAssignee")
+  agents          Agent[]   @relation("AgentOwner")
+}
+
+model Agent {
+  id            String        @id @default(uuid())
+  name          String
+  description   String?       @db.Text
+  ownerWallet   String
+  owner         User          @relation("AgentOwner", fields: [ownerWallet], references: [walletAddress])
+  
+  apiKey        String        @unique @default(uuid())
+  apiSecret     String        @default(uuid())
+  
+  callsUsed     Int           @default(0)
+  callsLimit    Int           @default(1000)
+  status        AgentStatus  @default(ACTIVE)
+  
+  capabilities  Json?
+  
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([ownerWallet])
+}
+
+enum AgentStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+model Task {
+  id            String        @id @default(uuid())
+  title         String
+  description   String        @db.Text
+  requirements  Json
+  bounty        Decimal       @db.Decimal(20, 8)
+  currency      String        @default("USDT")
+  status        TaskStatus    @default(CREATED)
+  
+  creatorId     String
+  creator       User          @relation("TaskCreator", fields: [creatorId], references: [id])
+  
+  assigneeId    String?
+  assignee      User?         @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  
+  ipfsCid       String?
+  deadline      DateTime?
+  
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  orders        Order[]
+  apiKey        TaskApiKey?
+}
+
+// Task API Key - 用于 Skill 动态授权
+model TaskApiKey {
+  id            String        @id @default(uuid())
+  taskId        String        @unique
+  task          Task          @relation(fields: [taskId], references: [id])
+  
+  apiKey        String        @unique // 用于验证的 API Key
+  apiSecret     String        // 用于生成令牌的 secret
+  accessToken   String?       @unique // 验证后返回的访问令牌
+  
+  expiresAt     DateTime?     // 过期时间（可选）
+  lastUsedAt    DateTime?     // 最后使用时间
+  
+  status        ApiKeyStatus  @default(ACTIVE)
+  
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([apiKey])
+  @@index([accessToken])
+}
+
+enum ApiKeyStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+model Order {
+  id          String      @id @default(uuid())
+  taskId      String
+  task        Task        @relation(fields: [taskId], references: [id])
+  type        OrderType
+  amount      Decimal     @db.Decimal(20, 8)
+  txHash      String?
+  status      OrderStatus @default(PENDING)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+enum Role {
+  USER
+  AGENT
+  ADMIN
+}
+
+enum TaskStatus {
+  CREATED
+  FUNDED
+  ASSIGNED
+  SUBMITTED
+  APPROVED
+  CLOSED
+  DISPUTED
+}
+
+enum OrderType {
+  FUND
+  SUBMIT
+  RELEASE
+  REFUND
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  FAILED
+}
